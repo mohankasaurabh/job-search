@@ -1,6 +1,6 @@
 <!--
   Saurabh's Job Search Dashboard
-  Single-file app. Data persists across sessions via store.
+  Single-file app. Data persists across sessions via window.storage.
   Pages: Companies · Today · Contacts · Email · Follow-ups
 -->
 <div id="app-root">
@@ -99,6 +99,11 @@
   .tag.midcap{background:#F5F3FF;border-color:#E9E3FF;color:#6D28D9}
   .tag.large{background:#F0FDF4;border-color:#DCFCE7;color:#15803D}
   .tag.today{background:var(--accent-soft);border-color:#DDE1FF;color:var(--accent)}
+  .fit{font-size:12px;font-weight:800;padding:2px 9px;border-radius:999px;
+    font-variant-numeric:tabular-nums;border:1px solid transparent;letter-spacing:.2px}
+  .fit-hi{background:var(--done-soft);color:var(--done);border-color:#BCEBD5}
+  .fit-mid{background:var(--due-soft);color:var(--due);border-color:#F7DDB0}
+  .fit-lo{background:var(--surface-2);color:var(--muted);border-color:var(--border)}
 
   /* ---- Daily board ---- */
   .checks{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
@@ -156,6 +161,20 @@
   .fu .status.replied{background:var(--done-soft);color:var(--done)}
   .fu .fa{display:flex;gap:5px;flex-wrap:wrap}
 
+  /* ---- History ---- */
+  .hist-day{display:flex;justify-content:space-between;align-items:center;gap:10px;
+    padding:11px 16px;background:var(--surface-2);border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .hist-date{font-weight:700;font-size:14px}
+  .hist-sum{font-size:12px;color:var(--muted)}
+  .hist-row{display:flex;align-items:center;gap:11px;padding:10px 16px;border-bottom:1px solid var(--border)}
+  .hist-row:last-child{border-bottom:none}
+  .hist-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex-shrink:0}
+  .hist-dot.done,.hist-dot.reply{background:var(--done)}
+  .hist-dot.followup{background:var(--due)}
+  .hist-dot.contacts{background:var(--faint)}
+  .hist-text{flex:1;font-size:13.5px}
+  .hist-co{font-size:12px;color:var(--muted);font-weight:600;flex-shrink:0;font-variant-numeric:tabular-nums}
+
   /* ---- Empty / modal ---- */
   .empty{text-align:center;padding:54px 20px;color:var(--muted)}
   .empty svg{color:var(--border-strong);margin-bottom:12px}
@@ -188,6 +207,7 @@
   <nav class="tabs" id="tabs">
     <button class="tab active" data-tab="companies">Companies <span class="pill" id="pill-co">0</span></button>
     <button class="tab" data-tab="today">Today <span class="pill" id="pill-today">0</span></button>
+    <button class="tab" data-tab="history">History <span class="pill" id="pill-hist">0</span></button>
     <button class="tab" data-tab="contacts">Contacts <span class="pill" id="pill-ct">0</span></button>
     <button class="tab" data-tab="email">Email</button>
     <button class="tab" data-tab="followups">Follow-ups <span class="pill" id="pill-fu">0</span></button>
@@ -201,7 +221,7 @@
     <div class="page-head">
       <div>
         <h2>Company database</h2>
-        <p class="desc">Your pool of computer-vision and AI companies. Filter, then add the day's picks to Today.</p>
+        <p class="desc">Your pool of computer-vision and AI companies, ranked by estimated CV fit. Filter, then add the day's picks to Today.</p>
       </div>
       <button class="btn primary" onclick="openCompanyModal()">+ Add company</button>
     </div>
@@ -229,6 +249,17 @@
     </div>
     <div class="stats" id="today-stats"></div>
     <div class="grid" id="today-list"></div>
+  </section>
+
+  <!-- ============ HISTORY ============ -->
+  <section class="page" id="page-history">
+    <div class="page-head">
+      <div>
+        <h2>History</h2>
+        <p class="desc">A day-by-day log of what you've done — contacts found, mails sent, companies completed, follow-ups and replies.</p>
+      </div>
+    </div>
+    <div id="hist-list"></div>
   </section>
 
   <!-- ============ CONTACTS ============ -->
@@ -350,15 +381,8 @@
 <script>
 (function(){
   "use strict";
-  /* ---- Standalone storage (works on GitHub Pages / any web host) ---- */
-  var store={
-    get:function(k){try{var v=localStorage.getItem(k);return Promise.resolve(v===null?null:{value:v});}catch(e){return Promise.resolve(null);}},
-    set:function(k,v){try{localStorage.setItem(k,String(v));}catch(e){}return Promise.resolve({value:v});},
-    delete:function(k){try{localStorage.removeItem(k);}catch(e){}return Promise.resolve({deleted:true});},
-    list:function(){return Promise.resolve({keys:[]});}
-  };
   /* ---------------- State ---------------- */
-  var DB = { companies:[], contacts:[], outreach:[] };
+  var DB = { companies:[], contacts:[], outreach:[], history:[] };
   var LOADED = false;
   var uid = function(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); };
   var $ = function(id){ return document.getElementById(id); };
@@ -366,7 +390,7 @@
     return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); };
 
   /* ---------------- Seed companies (real CV/AI firms across India) ---------------- */
-  var SEED_VERSION="v2";
+  var SEED_VERSION="v3";
   var SEED=[
     /* --- Strongest fits to Saurabh's profile: video analytics, detection, tracking, ReID, PPE, retail, inspection --- */
     {name:"Wobot Intelligence",location:"Gurgaon",stage:"midcap",focus:"Video AI for operations, safety & compliance from CCTV — your PPE/compliance area."},
@@ -476,13 +500,32 @@
     {name:"Mastercard AI Garage",location:"Gurgaon",stage:"large",focus:"Applied AI incl. imaging/fraud CV (volume option)."},
     {name:"Microsoft IDC",location:"Hyderabad",stage:"large",focus:"CV research & product teams (stretch)."},
     {name:"Amazon (AWS AI)",location:"Hyderabad",stage:"large",focus:"ML/CV — SageMaker & devices (stretch)."},
-    {name:"Google India",location:"Hyderabad",stage:"large",focus:"ML/CV research teams (stretch)."}
+    {name:"Google India",location:"Hyderabad",stage:"large",focus:"ML/CV research teams (stretch)."},
+    /* --- Round 2: more high-fit CV startups & mid-caps --- */
+    {name:"Assert AI",location:"Mumbai",stage:"startup",fit:86,focus:"AI/SaaS video analytics for safety, retail & manufacturing — close match to your video-analytics work."},
+    {name:"Qualitas Technologies",location:"Pune",stage:"startup",fit:85,website:"https://qualitastech.com",focus:"AI machine-vision inspection for manufacturing — matches your inspection work."},
+    {name:"Graymatics",location:"Mumbai",stage:"startup",fit:84,website:"https://graymatics.com",focus:"Video & content analytics (object, scene, face recognition) for smart cities & security."},
+    {name:"Intozi",location:"Gurgaon",stage:"startup",fit:84,website:"https://intozi.io",focus:"AI video analytics & computer vision for security and operations."},
+    {name:"Vuelogix",location:"Bangalore",stage:"startup",fit:84,website:"https://vuelogix.com",focus:"AI video analytics & remote video monitoring (detection, real-time alerts)."},
+    {name:"Kotai Electronics",location:"Surat",stage:"startup",fit:82,focus:"Traffic computer vision — ANPR and vehicle detection/classification (ATCC)."},
+    {name:"Minus Zero",location:"Bangalore",stage:"startup",fit:82,website:"https://minuszero.ai",focus:"Autonomous-driving perception — vision-first self-driving stack."},
+    {name:"Flux Auto",location:"Bangalore",stage:"startup",fit:81,focus:"Autonomous-vehicle perception (camera + LiDAR), detection & tracking."},
+    {name:"GreyOrange",location:"Gurgaon",stage:"midcap",fit:80,website:"https://greyorange.com",focus:"Warehouse robotics with vision-based perception & object recognition."},
+    {name:"Addverb Technologies",location:"Noida",stage:"midcap",fit:80,website:"https://addverb.com",focus:"Warehouse robotics + vision systems (detection, navigation)."},
+    {name:"Unbox Robotics",location:"Pune",stage:"startup",fit:80,website:"https://unboxrobotics.com",focus:"Parcel-sorting robots using real-time computer vision."},
+    {name:"Soliton Technologies",location:"Bangalore",stage:"midcap",fit:80,website:"https://solitontech.com",focus:"Machine vision & automated inspection systems."},
+    {name:"Swaayatt Robots",location:"Bhopal",stage:"startup",fit:80,focus:"Autonomous-driving perception for unstructured Indian roads."},
+    {name:"AIRA Matrix",location:"Mumbai",stage:"midcap",fit:78,website:"https://airamatrix.com",focus:"Computer vision for digital pathology & life-sciences imaging."},
+    {name:"Cron Systems",location:"Gurgaon",stage:"startup",fit:76,focus:"LiDAR + computer vision for perimeter security & perception."},
+    {name:"Onward Assist",location:"Hyderabad",stage:"startup",fit:76,website:"https://onwardassist.com",focus:"Oncology pathology AI — medical-imaging computer vision."},
+    {name:"5C Network",location:"Bangalore",stage:"startup",fit:75,website:"https://5cnetwork.com",focus:"Radiology & medical-imaging AI."},
+    {name:"ideaForge",location:"Mumbai",stage:"midcap",fit:74,website:"https://ideaforge.co.in",focus:"Drones + aerial-imagery analytics (detection, mapping)."}
   ];
   function hasCompanyNamed(n){ n=(n||"").toLowerCase();
     return DB.companies.some(function(c){ return (c.name||"").toLowerCase()===n; }); }
   async function migrateSeed(){
     var ver=null;
-    try{ var v=await store.get("jsd:seedVersion"); if(v&&v.value) ver=v.value; }catch(e){}
+    try{ var v=await window.storage.get("jsd:seedVersion"); if(v&&v.value) ver=v.value; }catch(e){}
     if(ver===SEED_VERSION) return;            // already on the latest list
     var added=0;
     SEED.forEach(function(s){
@@ -493,7 +536,7 @@
       }
     });
     if(added>0) await save("companies");
-    try{ await store.set("jsd:seedVersion",SEED_VERSION); }catch(e){}
+    try{ await window.storage.set("jsd:seedVersion",SEED_VERSION); }catch(e){}
   }
 
   /* ---------------- Seed contacts (named prospects sourced via prospecting) ---------------- */
@@ -510,7 +553,7 @@
   ];
   async function migrateContacts(){
     var ver=null;
-    try{ var v=await store.get("jsd:contactSeedVersion"); if(v&&v.value) ver=v.value; }catch(e){}
+    try{ var v=await window.storage.get("jsd:contactSeedVersion"); if(v&&v.value) ver=v.value; }catch(e){}
     if(ver===CONTACT_SEED_VERSION) return;
     var added=0;
     SEED_CONTACTS.forEach(function(s){
@@ -523,7 +566,7 @@
       added++;
     });
     if(added>0) await save("contacts");
-    try{ await store.set("jsd:contactSeedVersion",CONTACT_SEED_VERSION); }catch(e){}
+    try{ await window.storage.set("jsd:contactSeedVersion",CONTACT_SEED_VERSION); }catch(e){}
   }
 
   /* ---------------- Company website / careers links (verified domains, free) ---------------- */
@@ -571,7 +614,7 @@
   };
   async function migrateCompanyLinks(){
     var ver=null;
-    try{ var v=await store.get("jsd:linksVersion"); if(v&&v.value) ver=v.value; }catch(e){}
+    try{ var v=await window.storage.get("jsd:linksVersion"); if(v&&v.value) ver=v.value; }catch(e){}
     if(ver===LINKS_VERSION) return;
     var changed=0;
     DB.companies.forEach(function(c){
@@ -580,21 +623,59 @@
       if(u){ c.website=u; changed++; }
     });
     if(changed>0) await save("companies");
-    try{ await store.set("jsd:linksVersion",LINKS_VERSION); }catch(e){}
+    try{ await window.storage.set("jsd:linksVersion",LINKS_VERSION); }catch(e){}
+  }
+
+  /* ---------------- CV-fit scores (estimated match to Saurabh's CV) ---------------- */
+  var FIT_VERSION="v1";
+  var FIT={
+    "wobot intelligence":95,"staqu technologies":93,"awiros":92,"uncanny vision":90,"allgovision":90,
+    "detect technologies":89,"softlabs group":88,"vehant technologies":88,"mad street den (vue.ai)":88,
+    "infilect":87,"pivotchain solutions":86,"netradyne":86,"videonetics":86,"darsa":85,"pushpak ai":85,
+    "innefu labs":85,"tarsyer":85,"hyperverge":84,"paralleldots":84,"lightmetrics":84,"camcom":84,
+    "drishti technologies":83,"zestiot":82,"cynlr":82,"truein":80,"ati motors":80,"dreamvu":80,
+    "qure.ai":80,"constra":80,"kritikal solutions":80,"vimaan":80,"eternal robotics":79,"createbytes":78,
+    "mowito":78,"sigtuple":78,"cognex india":78,"tonbo imaging":78,"ignitarium":76,"pathpartner":76,
+    "signzy":76,"idfy":76,"predible health":75,"deeptek":75,"streamoid":75,"synapsica":74,
+    "imageprovision":74,"intello labs":74,"tessact":74,"niramai":73,"e-con systems":72,"einfochips":72,
+    "mistral solutions":72,"carpl.ai":72,"endimension":72,"agnext technologies":72,"spyne":72,
+    "kpit technologies":72,"kla india":70,"tata elxsi":70,"mercedes-benz r&d india":70,"whodat":70,
+    "orbo.ai":70,"nebulaa":70,"pixxel":70,"skylark drones":70,"deeplobe":70,"grene robotics":70,
+    "zoop":68,"sasken":68,"continental india":68,"satsure":68,"ajnalens":68,"samsung r&d india":66,
+    "bosch (bgsw)":66,"persistent systems":66,"cropin":66,"marut drones":66,"aideotics":66,
+    "qualcomm india":64,"tata technologies":62,"nvidia india":62,"intel india":62,"wednesday solutions":62,
+    "honeywell technology":60,"cyient":60,"l&t technology services":60,"infosys (cv & image analytics)":60,
+    "fractal analytics":60,"quest global":58,"tcs research":58,"microsoft idc":58,"amazon (aws ai)":58,
+    "accenture labs":56,"tech mahindra makers lab":56,"wipro ai":56,"google india":56,
+    "mastercard ai garage":54,"hcltech":54,"ltimindtree":52,"genpact":50
+  };
+  async function migrateFit(){
+    var ver=null;
+    try{ var v=await window.storage.get("jsd:fitVersion"); if(v&&v.value) ver=v.value; }catch(e){}
+    if(ver===FIT_VERSION) return;
+    var changed=0;
+    DB.companies.forEach(function(c){
+      if(typeof c.fit==="number") return; // keep any score already set
+      var f=FIT[(c.name||"").toLowerCase()];
+      c.fit = (typeof f==="number") ? f : 60; // neutral default for anything not mapped
+      changed++;
+    });
+    if(changed>0) await save("companies");
+    try{ await window.storage.set("jsd:fitVersion",FIT_VERSION); }catch(e){}
   }
 
   /* ---------------- Persistence ---------------- */
   async function load(){
-    var keys=["companies","contacts","outreach"];
+    var keys=["companies","contacts","outreach","history"];
     for(var i=0;i<keys.length;i++){
-      try{ var r=await store.get("jsd:"+keys[i]); if(r&&r.value) DB[keys[i]]=JSON.parse(r.value); }
+      try{ var r=await window.storage.get("jsd:"+keys[i]); if(r&&r.value) DB[keys[i]]=JSON.parse(r.value); }
       catch(e){ /* key absent — keep default */ }
     }
     LOADED=true;
   }
   async function save(key){
     if(!LOADED) return;
-    try{ await store.set("jsd:"+key, JSON.stringify(DB[key])); }
+    try{ await window.storage.set("jsd:"+key, JSON.stringify(DB[key])); }
     catch(e){ toast("Couldn't save — try again"); }
   }
 
@@ -603,6 +684,13 @@
   function daysBetween(a,b){ return Math.round((new Date(b)-new Date(a))/86400000); }
   function fmtDate(s){ if(!s) return ""; var d=new Date(s+"T00:00:00");
     return d.toLocaleDateString(undefined,{day:"numeric",month:"short"}); }
+  function fmtFullDate(s){ if(!s) return ""; var d=new Date(s+"T00:00:00");
+    return d.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short",year:"numeric"}); }
+  function logHistory(type,companyName,detail){
+    DB.history.unshift({id:uid(),date:today(),ts:Date.now(),type:type,companyName:companyName||"",detail:detail});
+    if(DB.history.length>2000) DB.history.length=2000;
+    save("history"); refreshPills();
+  }
   function toast(msg){ var t=$("toast"); t.textContent=msg; t.classList.add("show");
     clearTimeout(t._t); t._t=setTimeout(function(){t.classList.remove("show");},2200); }
   function initials(n){ return (n||"?").trim().split(/\s+/).slice(0,2).map(function(w){return w[0];}).join("").toUpperCase(); }
@@ -617,6 +705,7 @@
     b.classList.add("active");
     $("page-"+b.dataset.tab).classList.add("active");
     if(b.dataset.tab==="today") renderToday();
+    if(b.dataset.tab==="history") renderHistory();
     if(b.dataset.tab==="contacts") renderContactsCompanySelect();
     if(b.dataset.tab==="followups") renderFollowups();
     if(b.dataset.tab==="email") renderEmail();
@@ -630,6 +719,8 @@
     var due=DB.outreach.filter(isDue).length;
     var fu=$("pill-fu"); fu.textContent=due;
     fu.classList.toggle("alert",due>0);
+    var th=DB.history.filter(function(h){return h.date===today();}).length;
+    var ph=$("pill-hist"); if(ph) ph.textContent=th;
   }
 
   /* ================= COMPANIES ================= */
@@ -650,6 +741,7 @@
       if(q&&!((c.name||"").toLowerCase().includes(q)||(c.focus||"").toLowerCase().includes(q))) return false;
       return true;
     });
+    list.sort(function(a,b){ return fitOf(b)-fitOf(a) || (a.name||"").localeCompare(b.name||""); });
     var el=$("co-list");
     if(!DB.companies.length){ el.innerHTML=emptyState("No companies yet",
       "Add your first computer-vision company, or ask in chat to auto-source a batch.","building"); refreshPills(); return; }
@@ -657,7 +749,7 @@
     el.innerHTML=list.map(function(c){
       return '<div class="co">'+
         '<div class="body">'+
-          '<div class="row1"><span class="name">'+esc(c.name)+'</span>'+
+          '<div class="row1">'+fitPill(c)+'<span class="name">'+esc(c.name)+'</span>'+
             '<span class="tag '+c.stage+'">'+stageLabel(c.stage)+'</span>'+
             (c.inToday?'<span class="tag today">On today</span>':'')+'</div>'+
           '<div class="meta">'+
@@ -676,6 +768,10 @@
     }).join("");
   };
   function stageLabel(s){ return s==="startup"?"Startup":s==="midcap"?"Mid-cap":"Large"; }
+  function fitOf(c){ return (c && typeof c.fit==="number") ? c.fit : 60; }
+  function fitClass(n){ return n>=80?"fit-hi":n>=65?"fit-mid":"fit-lo"; }
+  function fitPill(c){ var n=fitOf(c);
+    return '<span class="fit '+fitClass(n)+'" title="Estimated fit to Saurabh\'s CV (0–100)">'+n+'</span>'; }
   function contactCount(id){ return DB.contacts.filter(function(t){return t.companyId===id;}).length; }
 
   window.openCompanyModal=function(){
@@ -721,6 +817,7 @@
     $("today-date").textContent=d.toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long"})+
       " · pick 10–20 companies and work the checklist";
     var list=DB.companies.filter(function(c){return c.inToday;});
+    list.sort(function(a,b){ return fitOf(b)-fitOf(a) || (a.name||"").localeCompare(b.name||""); });
     var done=list.filter(function(c){return c.progress&&c.progress.done;}).length;
     var mailed=list.filter(function(c){return c.progress&&c.progress.mail;}).length;
     $("today-stats").innerHTML=
@@ -732,7 +829,7 @@
     el.innerHTML=list.map(function(c){
       var p=c.progress||{};
       return '<div class="co"><div class="body">'+
-        '<div class="row1"><span class="name">'+esc(c.name)+'</span>'+
+        '<div class="row1">'+fitPill(c)+'<span class="name">'+esc(c.name)+'</span>'+
           '<span class="tag '+c.stage+'">'+stageLabel(c.stage)+'</span>'+
           (c.location?'<span class="tag">'+esc(c.location)+'</span>':'')+'</div>'+
         (c.focus?'<div class="focus">'+esc(c.focus)+'</div>':'')+
@@ -754,6 +851,11 @@
   window.toggleCheck=function(id,key){
     var c=coById(id); if(!c) return; c.progress=c.progress||{};
     c.progress[key]=!c.progress[key];
+    if(c.progress[key]){
+      if(key==="contacts") logHistory("contacts",c.name,"Found contacts for "+c.name);
+      else if(key==="mail") logHistory("mail",c.name,"Sent mail / message to "+c.name);
+      else if(key==="done") logHistory("done",c.name,"Completed "+c.name);
+    }
     if(key==="done"&&c.progress.done){ c.progress.contacts=true; c.progress.mail=true; }
     save("companies"); renderToday(); renderCompanies();
   };
@@ -849,6 +951,7 @@
       companyName:c.name||"(unlinked)",channel:t.email?"email":"linkedin",
       sentDate:today(),lastAction:today(),followUps:0,replied:false});
     save("outreach"); renderContacts(); refreshPills();
+    logHistory("outreach",c.name||"",(t.email?"Emailed ":"Messaged ")+t.name+(c.name?" ("+c.name+")":""));
     if(!silent) toast("Logged — follow-up reminder set");
   };
 
@@ -947,16 +1050,44 @@ greet+"\n\n"+
   window.sendFollowup=function(id){
     var o=DB.outreach.find(function(x){return x.id===id;}); if(!o) return;
     o.followUps++; o.lastAction=today(); save("outreach"); renderFollowups(); refreshPills(); toast("Follow-up logged");
+    logHistory("followup",o.companyName,"Follow-up #"+o.followUps+" to "+o.contactName+(o.companyName?" ("+o.companyName+")":""));
   };
   window.markReplied=function(id){
     var o=DB.outreach.find(function(x){return x.id===id;}); if(!o) return;
     o.replied=!o.replied; save("outreach"); renderFollowups(); refreshPills();
+    if(o.replied) logHistory("reply",o.companyName,"Reply received from "+o.contactName+(o.companyName?" ("+o.companyName+")":""));
     toast(o.replied?"Marked as replied":"Reopened");
   };
   window.delOutreach=function(id){
     DB.outreach=DB.outreach.filter(function(x){return x.id!==id;});
     save("outreach"); renderFollowups(); renderContacts(); refreshPills(); toast("Log removed");
   };
+
+  /* ================= HISTORY ================= */
+  function timeOf(ts){ if(!ts) return ""; var d=new Date(ts);
+    return d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}); }
+  function renderHistory(){
+    var el=$("hist-list");
+    if(!DB.history.length){ el.innerHTML=emptyState("No activity logged yet",
+      "As you mark mails sent, complete companies, or log outreach and replies on the other pages, your day-by-day history builds here.","clock"); return; }
+    var groups={};
+    DB.history.forEach(function(h){ (groups[h.date]=groups[h.date]||[]).push(h); });
+    var dates=Object.keys(groups).sort().reverse();
+    el.innerHTML=dates.map(function(d){
+      var items=groups[d].slice().sort(function(a,b){ return (b.ts||0)-(a.ts||0); });
+      var outreach=items.filter(function(i){ return i.type==="outreach"||i.type==="mail"; }).length;
+      var done=items.filter(function(i){ return i.type==="done"; }).length;
+      return '<div class="card" style="margin-bottom:12px;overflow:hidden">'+
+        '<div class="hist-day"><span class="hist-date">'+esc(fmtFullDate(d))+(d===today()?" · Today":"")+'</span>'+
+          '<span class="hist-sum">'+items.length+' action'+(items.length>1?"s":"")+' · '+outreach+' outreach · '+done+' completed</span></div>'+
+        items.map(function(i){
+          return '<div class="hist-row"><span class="hist-dot '+esc(i.type)+'"></span>'+
+            '<span class="hist-text">'+esc(i.detail)+'</span>'+
+            '<span class="hist-co">'+esc(timeOf(i.ts))+'</span></div>';
+        }).join("")+
+      '</div>';
+    }).join("");
+  }
 
   /* ---------------- Shared UI bits ---------------- */
   function stat(v,l){ return '<div class="stat"><div class="v num">'+v+'</div><div class="l">'+l+'</div></div>'; }
@@ -984,6 +1115,7 @@ greet+"\n\n"+
     await migrateSeed();
     await migrateContacts();
     await migrateCompanyLinks();
+    await migrateFit();
     renderCompanies(); renderEmail(); refreshPills();
   })();
 })();
