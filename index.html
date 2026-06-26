@@ -1,0 +1,990 @@
+<!--
+  Saurabh's Job Search Dashboard
+  Single-file app. Data persists across sessions via store.
+  Pages: Companies · Today · Contacts · Email · Follow-ups
+-->
+<div id="app-root">
+<style>
+  :root{
+    --bg:#F6F7F9; --surface:#FFFFFF; --surface-2:#FBFBFD;
+    --ink:#171A21; --muted:#6B7280; --faint:#9AA1AD;
+    --border:#E6E8EE; --border-strong:#D4D8E0;
+    --accent:#4F46E5; --accent-d:#4338CA; --accent-soft:#EEF0FF;
+    --done:#0E9F6E; --done-soft:#E6F6EF;
+    --due:#D97706; --due-soft:#FEF3E2;
+    --danger:#DC2626; --danger-soft:#FDECEC;
+    --radius:12px; --radius-sm:8px;
+    --shadow:0 1px 2px rgba(16,20,40,.04),0 4px 16px rgba(16,20,40,.05);
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  #app-root{font-family:var(--font);color:var(--ink);background:var(--bg);
+    min-height:100vh;line-height:1.5;-webkit-font-smoothing:antialiased}
+  #app-root h1,#app-root h2,#app-root h3,#app-root p{margin:0}
+  .num{font-variant-numeric:tabular-nums}
+
+  /* ---- Top bar ---- */
+  .topbar{position:sticky;top:0;z-index:30;background:rgba(246,247,249,.86);
+    backdrop-filter:blur(10px);border-bottom:1px solid var(--border);padding:14px 22px}
+  .brand{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .brand h1{font-size:18px;font-weight:700;letter-spacing:-.2px}
+  .brand .sub{font-size:12.5px;color:var(--muted)}
+  .tabs{display:flex;gap:4px;margin-top:12px;flex-wrap:wrap}
+  .tab{appearance:none;border:1px solid transparent;background:transparent;
+    font:inherit;font-size:13.5px;font-weight:600;color:var(--muted);
+    padding:7px 13px;border-radius:999px;cursor:pointer;display:flex;align-items:center;gap:7px}
+  .tab:hover{color:var(--ink);background:var(--surface)}
+  .tab.active{background:var(--accent);color:#fff}
+  .tab .pill{font-size:11px;font-weight:700;background:rgba(0,0,0,.08);
+    color:inherit;padding:1px 7px;border-radius:999px;min-width:18px;text-align:center}
+  .tab.active .pill{background:rgba(255,255,255,.25)}
+  .tab .pill.alert{background:var(--due);color:#fff}
+
+  /* ---- Layout ---- */
+  .wrap{max-width:1080px;margin:0 auto;padding:24px 22px 64px}
+  .page{display:none;animation:fade .25s ease}
+  .page.active{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .page-head{display:flex;justify-content:space-between;align-items:flex-end;
+    gap:16px;flex-wrap:wrap;margin-bottom:18px}
+  .page-head h2{font-size:22px;font-weight:700;letter-spacing:-.4px}
+  .page-head .desc{font-size:13.5px;color:var(--muted);margin-top:3px;max-width:560px}
+
+  /* ---- Buttons ---- */
+  .btn{appearance:none;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;
+    border-radius:var(--radius-sm);padding:9px 15px;border:1px solid var(--border-strong);
+    background:var(--surface);color:var(--ink);display:inline-flex;align-items:center;gap:7px;
+    transition:.12s}
+  .btn:hover{border-color:var(--faint)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{background:var(--accent-d);border-color:var(--accent-d)}
+  .btn.sm{padding:6px 11px;font-size:12.5px}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+  .btn.ghost:hover{background:var(--surface-2);color:var(--ink)}
+  .btn.danger-ghost{border-color:transparent;background:transparent;color:var(--danger)}
+  .btn.danger-ghost:hover{background:var(--danger-soft)}
+
+  /* ---- Cards / surfaces ---- */
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    box-shadow:var(--shadow)}
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label{font-size:11.5px;font-weight:700;color:var(--faint);
+    text-transform:uppercase;letter-spacing:.04em}
+  input,select,textarea{font:inherit;font-size:13.5px;color:var(--ink);
+    background:var(--surface);border:1px solid var(--border-strong);
+    border-radius:var(--radius-sm);padding:9px 11px;outline:none;width:100%}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent);
+    box-shadow:0 0 0 3px var(--accent-soft)}
+  textarea{resize:vertical;min-height:80px;line-height:1.55}
+  .search{position:relative;flex:1;min-width:180px}
+  .search input{padding-left:34px}
+  .search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--faint)}
+
+  /* ---- Company list ---- */
+  .grid{display:grid;gap:12px}
+  .co{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    padding:15px 16px;box-shadow:var(--shadow);display:flex;gap:14px;align-items:flex-start}
+  .co .body{flex:1;min-width:0}
+  .co .row1{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .co .name{font-size:15.5px;font-weight:700;letter-spacing:-.2px}
+  .co .meta{font-size:12.5px;color:var(--muted);margin-top:4px;
+    display:flex;gap:14px;flex-wrap:wrap}
+  .co .meta b{color:var(--ink);font-weight:600}
+  .co .focus{font-size:13px;color:var(--ink);margin-top:7px}
+  .co .actions{display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
+  .tag{font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;
+    background:var(--surface-2);border:1px solid var(--border);color:var(--muted)}
+  .tag.startup{background:#EFF6FF;border-color:#DBEAFE;color:#1D4ED8}
+  .tag.midcap{background:#F5F3FF;border-color:#E9E3FF;color:#6D28D9}
+  .tag.large{background:#F0FDF4;border-color:#DCFCE7;color:#15803D}
+  .tag.today{background:var(--accent-soft);border-color:#DDE1FF;color:var(--accent)}
+
+  /* ---- Daily board ---- */
+  .checks{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+  .check{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;
+    color:var(--muted);background:var(--surface-2);border:1px solid var(--border);
+    padding:6px 11px;border-radius:999px;cursor:pointer;user-select:none}
+  .check:hover{border-color:var(--faint)}
+  .check.on{background:var(--done-soft);border-color:#BCEBD5;color:var(--done)}
+  .check .box{width:15px;height:15px;border:1.5px solid var(--border-strong);
+    border-radius:4px;display:grid;place-items:center;flex-shrink:0}
+  .check.on .box{background:var(--done);border-color:var(--done)}
+  .check.on .box svg{display:block}
+  .check .box svg{display:none;color:#fff}
+
+  /* ---- Stats ---- */
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:18px}
+  .stat{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    padding:14px 16px;box-shadow:var(--shadow)}
+  .stat .v{font-size:25px;font-weight:800;letter-spacing:-.6px}
+  .stat .l{font-size:12px;color:var(--muted);margin-top:1px}
+  .stat.due .v{color:var(--due)}
+
+  /* ---- Contacts ---- */
+  .contact{display:flex;gap:13px;align-items:flex-start;padding:14px 0;border-top:1px solid var(--border)}
+  .contact:first-child{border-top:none}
+  .avatar{width:38px;height:38px;border-radius:10px;background:var(--accent-soft);
+    color:var(--accent);display:grid;place-items:center;font-weight:800;font-size:14px;flex-shrink:0}
+  .contact .info{flex:1;min-width:0}
+  .contact .cn{font-weight:700;font-size:14.5px}
+  .contact .cr{font-size:12px;color:var(--accent);font-weight:600;margin-top:1px}
+  .contact .cc{font-size:12.5px;color:var(--muted);margin-top:4px;word-break:break-all}
+  .contact .ca{display:flex;gap:5px;flex-wrap:wrap;margin-top:9px}
+
+  /* ---- Email ---- */
+  .email-grid{display:grid;grid-template-columns:300px 1fr;gap:18px;align-items:start}
+  @media(max-width:760px){.email-grid{grid-template-columns:1fr}}
+  .preview{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    box-shadow:var(--shadow);overflow:hidden}
+  .preview .subj{padding:13px 18px;border-bottom:1px solid var(--border);
+    font-weight:700;font-size:14px;background:var(--surface-2)}
+  .preview .bodytext{padding:18px;font-size:13.5px;line-height:1.62;white-space:pre-wrap}
+  .preview .bodytext .var{background:var(--accent-soft);color:var(--accent-d);
+    border-radius:4px;padding:0 3px;font-weight:600}
+  .locked-note{font-size:12px;color:var(--faint);display:flex;align-items:center;gap:6px;margin-top:4px}
+
+  /* ---- Follow-ups ---- */
+  .fu{display:flex;gap:13px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .fu:last-child{border-bottom:none}
+  .fu .who{flex:1;min-width:160px}
+  .fu .who .n{font-weight:700;font-size:14px}
+  .fu .who .s{font-size:12px;color:var(--muted);margin-top:2px}
+  .fu .status{font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px}
+  .fu .status.due{background:var(--due-soft);color:var(--due)}
+  .fu .status.waiting{background:var(--surface-2);color:var(--muted);border:1px solid var(--border)}
+  .fu .status.replied{background:var(--done-soft);color:var(--done)}
+  .fu .fa{display:flex;gap:5px;flex-wrap:wrap}
+
+  /* ---- Empty / modal ---- */
+  .empty{text-align:center;padding:54px 20px;color:var(--muted)}
+  .empty svg{color:var(--border-strong);margin-bottom:12px}
+  .empty h3{font-size:15px;color:var(--ink);font-weight:700;margin-bottom:5px}
+  .empty p{font-size:13px;max-width:340px;margin:0 auto}
+  .overlay{position:fixed;inset:0;background:rgba(15,18,30,.42);z-index:50;
+    display:none;align-items:center;justify-content:center;padding:18px;backdrop-filter:blur(2px)}
+  .overlay.open{display:flex}
+  .modal{background:var(--surface);border-radius:16px;width:100%;max-width:480px;
+    box-shadow:0 24px 60px rgba(16,20,40,.28);max-height:90vh;overflow:auto}
+  .modal h3{font-size:17px;font-weight:700;padding:18px 20px 0}
+  .modal .mbody{padding:16px 20px;display:grid;gap:13px}
+  .modal .mfoot{padding:14px 20px;border-top:1px solid var(--border);
+    display:flex;gap:9px;justify-content:flex-end}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+  @media(max-width:520px){.two{grid-template-columns:1fr}}
+
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);
+    background:var(--ink);color:#fff;font-size:13px;font-weight:600;padding:11px 18px;
+    border-radius:999px;z-index:60;opacity:0;transition:.25s;pointer-events:none}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .row-flex{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+</style>
+
+<div class="topbar">
+  <div class="brand">
+    <h1>Job Search Console</h1>
+    <span class="sub">Saurabh Mohanka · Computer Vision / AI-ML · available now</span>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="companies">Companies <span class="pill" id="pill-co">0</span></button>
+    <button class="tab" data-tab="today">Today <span class="pill" id="pill-today">0</span></button>
+    <button class="tab" data-tab="contacts">Contacts <span class="pill" id="pill-ct">0</span></button>
+    <button class="tab" data-tab="email">Email</button>
+    <button class="tab" data-tab="followups">Follow-ups <span class="pill" id="pill-fu">0</span></button>
+  </nav>
+</div>
+
+<div class="wrap">
+
+  <!-- ============ COMPANIES ============ -->
+  <section class="page active" id="page-companies">
+    <div class="page-head">
+      <div>
+        <h2>Company database</h2>
+        <p class="desc">Your pool of computer-vision and AI companies. Filter, then add the day's picks to Today.</p>
+      </div>
+      <button class="btn primary" onclick="openCompanyModal()">+ Add company</button>
+    </div>
+    <div class="toolbar">
+      <div class="search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="co-search" placeholder="Search company or focus…" oninput="renderCompanies()">
+      </div>
+      <select id="co-loc" style="width:auto;min-width:140px" onchange="renderCompanies()"><option value="">All locations</option></select>
+      <select id="co-stage" style="width:auto;min-width:130px" onchange="renderCompanies()">
+        <option value="">All stages</option><option value="startup">Startup</option>
+        <option value="midcap">Mid-cap</option><option value="large">Large</option>
+      </select>
+    </div>
+    <div class="grid" id="co-list"></div>
+  </section>
+
+  <!-- ============ TODAY ============ -->
+  <section class="page" id="page-today">
+    <div class="page-head">
+      <div>
+        <h2>Today's working board</h2>
+        <p class="desc" id="today-date"></p>
+      </div>
+    </div>
+    <div class="stats" id="today-stats"></div>
+    <div class="grid" id="today-list"></div>
+  </section>
+
+  <!-- ============ CONTACTS ============ -->
+  <section class="page" id="page-contacts">
+    <div class="page-head">
+      <div>
+        <h2>Company contacts</h2>
+        <p class="desc">Founders, hiring managers, CV/tech leads and HR. Compose from your template or open LinkedIn in one click.</p>
+      </div>
+    </div>
+    <div class="toolbar">
+      <div class="field" style="flex:1;min-width:200px">
+        <label>Company</label>
+        <select id="ct-company" onchange="renderContacts()"></select>
+      </div>
+      <button class="btn primary" style="align-self:flex-end" onclick="openContactModal()">+ Add contact</button>
+    </div>
+    <div class="card" id="ct-card" style="padding:6px 16px"></div>
+  </section>
+
+  <!-- ============ EMAIL ============ -->
+  <section class="page" id="page-email">
+    <div class="page-head">
+      <div>
+        <h2>Cold email template</h2>
+        <p class="desc">Saurabh's template — locked word for word. Only the highlighted parts change per company.</p>
+      </div>
+    </div>
+    <div class="email-grid">
+      <div class="card" style="padding:16px;display:grid;gap:13px;height:fit-content">
+        <div class="field"><label>Recipient name (greeting)</label>
+          <input id="em-name" placeholder="e.g. Rahul" oninput="renderEmail()"></div>
+        <div class="field"><label>Company name</label>
+          <input id="em-company" placeholder="e.g. BDIPlus" oninput="renderEmail()"></div>
+        <div class="field"><label>Their focus area</label>
+          <textarea id="em-focus" placeholder="e.g. industrial computer vision solutions for quality control and inspection" oninput="renderEmail()"></textarea></div>
+        <div class="row-flex">
+          <button class="btn primary" onclick="copyEmail()">Copy email</button>
+          <button class="btn" onclick="openMailFromEditor()">Open in mail app</button>
+        </div>
+        <p class="locked-note">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          Everything below the intro stays exactly as written.</p>
+      </div>
+      <div class="preview">
+        <div class="subj" id="em-subj"></div>
+        <div class="bodytext" id="em-body"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ FOLLOW-UPS ============ -->
+  <section class="page" id="page-followups">
+    <div class="page-head">
+      <div>
+        <h2>Reminders &amp; follow-ups</h2>
+        <p class="desc">Every message you log lands here. No reply → follow up after 1 day → then after 2 days. Mark replied to stop.</p>
+      </div>
+    </div>
+    <div class="stats" id="fu-stats"></div>
+    <div class="card" id="fu-list"></div>
+  </section>
+
+</div>
+
+<!-- Company modal -->
+<div class="overlay" id="co-modal">
+  <div class="modal">
+    <h3 id="co-modal-title">Add company</h3>
+    <div class="mbody">
+      <input type="hidden" id="cf-id">
+      <div class="field"><label>Company name</label><input id="cf-name" placeholder="Company name"></div>
+      <div class="two">
+        <div class="field"><label>Location</label><input id="cf-loc" placeholder="e.g. Bangalore"></div>
+        <div class="field"><label>Stage</label><select id="cf-stage">
+          <option value="startup">Startup</option><option value="midcap">Mid-cap</option><option value="large">Large</option>
+        </select></div>
+      </div>
+      <div class="field"><label>What they do (focus area)</label>
+        <textarea id="cf-focus" placeholder="e.g. industrial computer vision for quality inspection"></textarea></div>
+      <div class="field"><label>Website / careers link (optional)</label><input id="cf-web" placeholder="https://"></div>
+      <div class="field"><label>Notes (optional)</label><input id="cf-notes" placeholder="anything useful"></div>
+    </div>
+    <div class="mfoot">
+      <button class="btn ghost" onclick="closeModal('co-modal')">Cancel</button>
+      <button class="btn primary" onclick="saveCompany()">Save company</button>
+    </div>
+  </div>
+</div>
+
+<!-- Contact modal -->
+<div class="overlay" id="ct-modal">
+  <div class="modal">
+    <h3 id="ct-modal-title">Add contact</h3>
+    <div class="mbody">
+      <input type="hidden" id="tf-id">
+      <div class="field"><label>Company</label><select id="tf-company"></select></div>
+      <div class="two">
+        <div class="field"><label>Name</label><input id="tf-name" placeholder="Full name"></div>
+        <div class="field"><label>Role</label><select id="tf-role">
+          <option>Hiring Manager</option><option>CV / Tech Lead</option><option>HR</option>
+          <option>Founder</option><option>Recruiter</option><option>Other</option>
+        </select></div>
+      </div>
+      <div class="field"><label>Email</label><input id="tf-email" placeholder="name@company.com"></div>
+      <div class="field"><label>LinkedIn URL</label><input id="tf-li" placeholder="https://linkedin.com/in/…"></div>
+      <div class="field"><label>Notes (optional)</label><input id="tf-notes" placeholder="anything useful"></div>
+    </div>
+    <div class="mfoot">
+      <button class="btn ghost" onclick="closeModal('ct-modal')">Cancel</button>
+      <button class="btn primary" onclick="saveContact()">Save contact</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  /* ---- Standalone storage (works on GitHub Pages / any web host) ---- */
+  var store={
+    get:function(k){try{var v=localStorage.getItem(k);return Promise.resolve(v===null?null:{value:v});}catch(e){return Promise.resolve(null);}},
+    set:function(k,v){try{localStorage.setItem(k,String(v));}catch(e){}return Promise.resolve({value:v});},
+    delete:function(k){try{localStorage.removeItem(k);}catch(e){}return Promise.resolve({deleted:true});},
+    list:function(){return Promise.resolve({keys:[]});}
+  };
+  /* ---------------- State ---------------- */
+  var DB = { companies:[], contacts:[], outreach:[] };
+  var LOADED = false;
+  var uid = function(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); };
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(s){ return (s==null?"":String(s)).replace(/[&<>"]/g,function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); };
+
+  /* ---------------- Seed companies (real CV/AI firms across India) ---------------- */
+  var SEED_VERSION="v2";
+  var SEED=[
+    /* --- Strongest fits to Saurabh's profile: video analytics, detection, tracking, ReID, PPE, retail, inspection --- */
+    {name:"Wobot Intelligence",location:"Gurgaon",stage:"midcap",focus:"Video AI for operations, safety & compliance from CCTV — your PPE/compliance area."},
+    {name:"Staqu Technologies",location:"Gurgaon",stage:"startup",focus:"JARVIS video analytics; retail + security, multi-object tracking & ReID."},
+    {name:"Awiros",location:"Noida",stage:"startup",focus:"Computer Vision OS with a marketplace of video-analytics apps."},
+    {name:"Vehant Technologies",location:"Noida",stage:"midcap",focus:"Traffic & security video analytics, ANPR, scanning."},
+    {name:"Detect Technologies",location:"Chennai",stage:"midcap",focus:"Industrial AI (Hypervise); PPE & safety video — your PPE area."},
+    {name:"Softlabs Group",location:"Mumbai",stage:"midcap",focus:"CV dev: PPE detection, traffic, inspection — your PPE area."},
+    {name:"CamCom",location:"Bangalore",stage:"startup",focus:"AI visual inspection for manufacturing QC — matches your inspection work."},
+    {name:"Uncanny Vision",location:"Bangalore",stage:"startup",focus:"Edge-AI surveillance & video analytics (on-camera detection)."},
+    {name:"AllGoVision",location:"Bangalore",stage:"startup",focus:"Video analytics: facial, behaviour, ANPR, intrusion."},
+    {name:"Mad Street Den (Vue.ai)",location:"Chennai",stage:"midcap",focus:"Retail computer vision & visual AI — matches your retail analytics project."},
+    {name:"Infilect",location:"Bangalore",stage:"startup",focus:"Retail shelf image recognition — matches your retail analytics project."},
+    {name:"ParallelDots",location:"Gurgaon",stage:"startup",focus:"Retail shelf image recognition (ShelfWatch)."},
+    {name:"Pivotchain Solutions",location:"Pune",stage:"startup",focus:"Video analytics for airports, security & logistics."},
+    {name:"Tarsyer",location:"Pune",stage:"startup",focus:"Edge vision analytics for industrial operations & safety."},
+    {name:"Darsa",location:"Hyderabad",stage:"startup",focus:"Workplace safety & security video analytics."},
+    {name:"Pushpak AI",location:"Hyderabad",stage:"startup",focus:"Security/traffic video analytics, ALPR, detection."},
+    {name:"ZestIot",location:"Hyderabad",stage:"startup",focus:"Aviation-ops AI; video analytics, access, retail."},
+    {name:"NetraDyne",location:"Bangalore",stage:"midcap",focus:"Driver-safety via on-road CV (detection, tracking, prediction)."},
+    {name:"LightMetrics",location:"Bangalore",stage:"startup",focus:"Edge video telematics & driver-assistance CV."},
+    {name:"CONSTRA",location:"Bangalore",stage:"startup",focus:"Construction-site visual intelligence — safety & progress."},
+    {name:"Innefu Labs",location:"New Delhi",stage:"startup",focus:"AI surveillance, facial recognition, analytics."},
+    {name:"Videonetics",location:"Kolkata",stage:"midcap",focus:"Video management & analytics (ANPR, surveillance)."},
+    {name:"Kritikal Solutions",location:"Noida",stage:"midcap",focus:"Computer vision & embedded ML services."},
+    {name:"Drishti Technologies",location:"Bangalore",stage:"startup",focus:"Manufacturing-line video analytics."},
+    {name:"Vimaan",location:"Bangalore",stage:"startup",focus:"Warehouse inventory computer vision."},
+    {name:"CreateBytes",location:"Gurgaon",stage:"startup",focus:"AI-native product dev; CV & surveillance (defence)."},
+    /* --- Face recognition / identity (your InsightFace/RetinaFace work) --- */
+    {name:"HyperVerge",location:"Bangalore",stage:"midcap",focus:"Face recognition & identity verification (KYC) — your face-rec work."},
+    {name:"Signzy",location:"Bangalore",stage:"midcap",focus:"Identity verification, video KYC, OCR."},
+    {name:"IDfy",location:"Mumbai",stage:"midcap",focus:"Identity verification, video KYC, OCR."},
+    {name:"Truein",location:"Pune",stage:"startup",focus:"Face-recognition attendance for contingent workforce."},
+    {name:"Zoop",location:"Pune",stage:"startup",focus:"Digital identity verification platform."},
+    /* --- Robotics / 3D / embedded vision --- */
+    {name:"CynLr",location:"Bangalore",stage:"startup",focus:"Robotic vision for object detection & manipulation."},
+    {name:"Ati Motors",location:"Bangalore",stage:"startup",focus:"Autonomous industrial robots (vision + SLAM)."},
+    {name:"Mowito",location:"Bangalore",stage:"startup",focus:"Robotic vision for pick-and-place automation."},
+    {name:"DreamVu",location:"Hyderabad",stage:"startup",focus:"360 3D vision cameras for robots (detection, tracking)."},
+    {name:"Eternal Robotics",location:"Hyderabad",stage:"startup",focus:"AI robotics + CV for industrial automation."},
+    {name:"Ignitarium",location:"Bangalore",stage:"midcap",focus:"Edge-AI vision IP & product engineering."},
+    {name:"PathPartner",location:"Bangalore",stage:"midcap",focus:"Embedded vision, camera tuning, ADAS."},
+    {name:"e-con Systems",location:"Chennai",stage:"midcap",focus:"Embedded cameras & vision systems."},
+    {name:"eInfochips",location:"Pune",stage:"midcap",focus:"Embedded vision & edge AI."},
+    {name:"Mistral Solutions",location:"Bangalore",stage:"midcap",focus:"Embedded vision & defence imaging."},
+    {name:"Sasken",location:"Bangalore",stage:"midcap",focus:"Embedded vision & multimedia."},
+    /* --- Industrial inspection / machine vision --- */
+    {name:"Cognex India",location:"Pune",stage:"large",focus:"Machine-vision leader — industrial inspection & defect detection."},
+    {name:"ImageProVision",location:"Pune",stage:"startup",focus:"Image processing & inspection (pharma, agri)."},
+    {name:"KLA India",location:"Chennai",stage:"large",focus:"Machine vision for semiconductor inspection."},
+    {name:"Tonbo Imaging",location:"Bangalore",stage:"midcap",focus:"Imaging & CV for defence and surveillance."},
+    /* --- Medical imaging AI --- */
+    {name:"Qure.ai",location:"Mumbai",stage:"midcap",focus:"Medical-imaging AI (chest X-ray, CT) — top-funded CV in India."},
+    {name:"SigTuple",location:"Bangalore",stage:"startup",focus:"Medical-imaging AI for diagnostics."},
+    {name:"Predible Health",location:"Bangalore",stage:"startup",focus:"Medical-imaging AI (CT, oncology)."},
+    {name:"DeepTek",location:"Pune",stage:"startup",focus:"Medical-imaging AI (chest X-ray, radiology)."},
+    {name:"Synapsica",location:"Gurgaon",stage:"startup",focus:"Radiology AI (spine MRI/X-ray)."},
+    {name:"CARPL.ai",location:"New Delhi",stage:"startup",focus:"Radiology AI platform & marketplace."},
+    {name:"Endimension",location:"Mumbai",stage:"startup",focus:"Medical-imaging AI (IIT Bombay)."},
+    {name:"Niramai",location:"Bangalore",stage:"startup",focus:"Thermal-imaging AI for breast-cancer screening."},
+    /* --- Retail / fashion / AR vision --- */
+    {name:"Streamoid",location:"Bangalore",stage:"startup",focus:"Fashion & retail computer vision."},
+    {name:"Whodat",location:"Bangalore",stage:"startup",focus:"AR & 3D computer vision for retail."},
+    {name:"AjnaLens",location:"Mumbai",stage:"startup",focus:"AR + computer vision."},
+    {name:"Orbo.ai",location:"Mumbai",stage:"startup",focus:"Image enhancement & beauty-tech CV."},
+    {name:"Spyne",location:"Gurgaon",stage:"startup",focus:"Automotive image AI for catalog photography."},
+    {name:"Tessact",location:"Mumbai",stage:"startup",focus:"Video AI & content intelligence."},
+    /* --- Agri / geospatial / drones imaging --- */
+    {name:"Intello Labs",location:"Gurgaon",stage:"startup",focus:"AI food/produce quality grading via images."},
+    {name:"AgNext Technologies",location:"Mohali",stage:"startup",focus:"Food/agri quality assessment via imaging."},
+    {name:"Nebulaa",location:"Hyderabad",stage:"startup",focus:"AI for agri-produce quality assessment (imaging)."},
+    {name:"Cropin",location:"Bangalore",stage:"midcap",focus:"Agritech AI with crop & field imaging."},
+    {name:"Pixxel",location:"Bangalore",stage:"startup",focus:"Hyperspectral satellite imaging & analytics."},
+    {name:"SatSure",location:"Bangalore",stage:"startup",focus:"Satellite & geospatial AI analytics."},
+    {name:"Skylark Drones",location:"Bangalore",stage:"startup",focus:"Drone data & aerial-imagery analytics."},
+    {name:"Marut Drones",location:"Hyderabad",stage:"startup",focus:"Agri drones + aerial-imagery analytics."},
+    {name:"Aideotics",location:"Hyderabad",stage:"startup",focus:"CV to digitise image/video/audio archives."},
+    {name:"DeepLobe",location:"Hyderabad",stage:"startup",focus:"No-code CV/ML model-building platform."},
+    {name:"Wednesday Solutions",location:"Pune",stage:"startup",focus:"AI-native product dev incl. CV."},
+    {name:"Grene Robotics",location:"Hyderabad",stage:"startup",focus:"Defence AI & autonomous systems (vision)."},
+    /* --- Automotive / ADAS & large product teams --- */
+    {name:"KPIT Technologies",location:"Pune",stage:"large",focus:"Automotive software; ADAS perception (volume option)."},
+    {name:"Tata Technologies",location:"Pune",stage:"large",focus:"Engineering + CV in manufacturing & auto."},
+    {name:"Tata Elxsi",location:"Bangalore",stage:"large",focus:"CV in automotive, media & healthcare."},
+    {name:"Continental India",location:"Bangalore",stage:"large",focus:"ADAS & driver-assistance vision."},
+    {name:"Mercedes-Benz R&D India",location:"Bangalore",stage:"large",focus:"Autonomous driving & perception (strong CV team)."},
+    {name:"Bosch (BGSW)",location:"Bangalore",stage:"large",focus:"CV for mobility & industrial systems."},
+    {name:"Honeywell Technology",location:"Bangalore",stage:"large",focus:"Industrial vision & sensing."},
+    {name:"Samsung R&D India",location:"Bangalore",stage:"large",focus:"On-device CV & camera AI."},
+    {name:"Qualcomm India",location:"Hyderabad",stage:"large",focus:"Edge & on-device CV / perception (stretch)."},
+    {name:"NVIDIA India",location:"Bangalore",stage:"large",focus:"CV/DL research & SDKs (stretch)."},
+    {name:"Intel India",location:"Bangalore",stage:"large",focus:"Edge CV & OpenVINO (stretch)."},
+    /* --- Large services / enterprise CV practices (high-volume option) --- */
+    {name:"Persistent Systems",location:"Pune",stage:"large",focus:"AI/CV product engineering — hires freshers."},
+    {name:"Cyient",location:"Hyderabad",stage:"large",focus:"Engineering + AI/CV (geospatial, industrial)."},
+    {name:"L&T Technology Services",location:"Pune",stage:"large",focus:"CV & engineering R&D (volume option)."},
+    {name:"Infosys (CV & Image Analytics)",location:"Pune",stage:"large",focus:"Enterprise CV; Pune/Bangalore centres."},
+    {name:"Tech Mahindra Makers Lab",location:"Pune",stage:"large",focus:"Applied AI/CV (volume option)."},
+    {name:"Wipro AI",location:"Bangalore",stage:"large",focus:"Enterprise CV solutions & services (volume option)."},
+    {name:"Quest Global",location:"Bangalore",stage:"large",focus:"Engineering services; industrial machine vision."},
+    {name:"Accenture Labs",location:"Bangalore",stage:"large",focus:"Applied CV research & enterprise delivery."},
+    {name:"Genpact",location:"Bangalore",stage:"large",focus:"CV in process automation & document AI."},
+    {name:"HCLTech",location:"Noida",stage:"large",focus:"Enterprise CV services (volume option)."},
+    {name:"TCS Research",location:"Mumbai",stage:"large",focus:"CV research & deployment (volume option)."},
+    {name:"LTIMindtree",location:"Mumbai",stage:"large",focus:"Enterprise AI/CV (volume option)."},
+    {name:"Fractal Analytics",location:"Mumbai",stage:"large",focus:"AI/analytics incl. CV; owns Qure.ai."},
+    {name:"Mastercard AI Garage",location:"Gurgaon",stage:"large",focus:"Applied AI incl. imaging/fraud CV (volume option)."},
+    {name:"Microsoft IDC",location:"Hyderabad",stage:"large",focus:"CV research & product teams (stretch)."},
+    {name:"Amazon (AWS AI)",location:"Hyderabad",stage:"large",focus:"ML/CV — SageMaker & devices (stretch)."},
+    {name:"Google India",location:"Hyderabad",stage:"large",focus:"ML/CV research teams (stretch)."}
+  ];
+  function hasCompanyNamed(n){ n=(n||"").toLowerCase();
+    return DB.companies.some(function(c){ return (c.name||"").toLowerCase()===n; }); }
+  async function migrateSeed(){
+    var ver=null;
+    try{ var v=await store.get("jsd:seedVersion"); if(v&&v.value) ver=v.value; }catch(e){}
+    if(ver===SEED_VERSION) return;            // already on the latest list
+    var added=0;
+    SEED.forEach(function(s){
+      if(!hasCompanyNamed(s.name)){
+        DB.companies.push(Object.assign({id:uid(),inToday:false,website:"",notes:"",
+          progress:{contacts:false,mail:false,done:false}},s));
+        added++;
+      }
+    });
+    if(added>0) await save("companies");
+    try{ await store.set("jsd:seedVersion",SEED_VERSION); }catch(e){}
+  }
+
+  /* ---------------- Seed contacts (named prospects sourced via prospecting) ---------------- */
+  var CONTACT_SEED_VERSION="v1";
+  var SEED_CONTACTS=[
+    {company:"Qure.ai",name:"Poonam Ajgaonkar",role:"HR",notes:"Chief People Officer · Mumbai · sourced via prospecting — find email + LinkedIn"},
+    {company:"IDfy",name:"Soma Deb",role:"HR",notes:"Senior Manager, People Partner · Bengaluru · sourced via prospecting — find email + LinkedIn"},
+    {company:"Ignitarium",name:"Pradeep Sukumaran",role:"CV / Tech Lead",notes:"VP, Software · Kochi · sourced via prospecting — find email + LinkedIn"},
+    {company:"NetraDyne",name:"Vinoth Ramachandran",role:"CV / Tech Lead",notes:"Senior Technical Program Manager · Bengaluru · sourced via prospecting — find email + LinkedIn"},
+    {company:"IDfy",name:"Sushant Thombre",role:"Other",notes:"Product Manager · Nashik · sourced via prospecting — find email + LinkedIn"},
+    {company:"eInfochips",name:"Darshik Gajjar",role:"CV / Tech Lead",notes:"Digital Engineering Manager · Ahmedabad · sourced via prospecting — find email + LinkedIn"},
+    {company:"Cropin",name:"Ganesh Shanbhag",role:"CV / Tech Lead",notes:"Manager, Software Testing · Bengaluru · sourced via prospecting — find email + LinkedIn"},
+    {company:"Mistral Solutions",name:"Nina Titova",role:"Other",notes:"IT Manager · US-based · sourced via prospecting — find email + LinkedIn"}
+  ];
+  async function migrateContacts(){
+    var ver=null;
+    try{ var v=await store.get("jsd:contactSeedVersion"); if(v&&v.value) ver=v.value; }catch(e){}
+    if(ver===CONTACT_SEED_VERSION) return;
+    var added=0;
+    SEED_CONTACTS.forEach(function(s){
+      var co=DB.companies.find(function(c){ return (c.name||"").toLowerCase()===s.company.toLowerCase(); });
+      if(!co) return;
+      var dup=DB.contacts.some(function(t){ return t.companyId===co.id && (t.name||"").toLowerCase()===s.name.toLowerCase(); });
+      if(dup) return;
+      DB.contacts.push({id:uid(),companyId:co.id,name:s.name,role:s.role,
+        email:"",linkedin:"",notes:s.notes||""});
+      added++;
+    });
+    if(added>0) await save("contacts");
+    try{ await store.set("jsd:contactSeedVersion",CONTACT_SEED_VERSION); }catch(e){}
+  }
+
+  /* ---------------- Company website / careers links (verified domains, free) ---------------- */
+  var LINKS_VERSION="v1";
+  var WEBSITES={
+    "wobot intelligence":"https://wobot.ai","staqu technologies":"https://staqu.com",
+    "awiros":"https://awiros.com","vehant technologies":"https://vehant.com",
+    "detect technologies":"https://detecttechnologies.com","softlabs group":"https://softlabsgroup.com",
+    "camcom":"https://camcom.ai","uncanny vision":"https://uncannyvision.com",
+    "allgovision":"https://allgovision.com","mad street den (vue.ai)":"https://madstreetden.com",
+    "infilect":"https://infilect.com","paralleldots":"https://paralleldots.com",
+    "tarsyer":"https://tarsyer.com","zestiot":"https://zestiot.com",
+    "netradyne":"https://netradyne.com","lightmetrics":"https://lightmetrics.co",
+    "innefu labs":"https://innefu.com","videonetics":"https://videonetics.com",
+    "kritikal solutions":"https://kritikalsolutions.com","vimaan":"https://vimaan.ai",
+    "createbytes":"https://createbytes.com","hyperverge":"https://hyperverge.co",
+    "signzy":"https://signzy.com","idfy":"https://idfy.com","truein":"https://truein.com",
+    "cynlr":"https://cynlr.com","ati motors":"https://atimotors.com","dreamvu":"https://dreamvu.com",
+    "eternal robotics":"https://eternalrobotics.com","ignitarium":"https://ignitarium.com",
+    "pathpartner":"https://pathpartnertech.com","e-con systems":"https://e-consystems.com",
+    "einfochips":"https://einfochips.com","mistral solutions":"https://mistralsolutions.com",
+    "tonbo imaging":"https://tonboimaging.com","qure.ai":"https://qure.ai",
+    "sigtuple":"https://sigtuple.com","deeptek":"https://deeptek.ai","synapsica":"https://synapsica.com",
+    "carpl.ai":"https://carpl.ai","niramai":"https://niramai.com","streamoid":"https://streamoid.com",
+    "ajnalens":"https://ajnalens.com","spyne":"https://spyne.ai","intello labs":"https://intellolabs.com",
+    "agnext technologies":"https://agnext.com","cropin":"https://cropin.com","pixxel":"https://pixxel.space",
+    "satsure":"https://satsure.co","skylark drones":"https://skylarkdrones.com",
+    "cognex india":"https://cognex.com","kpit technologies":"https://kpit.com",
+    "tata technologies":"https://tatatechnologies.com","tata elxsi":"https://tataelxsi.com",
+    "continental india":"https://continental.com","mercedes-benz r&d india":"https://mbrdi.co.in",
+    "bosch (bgsw)":"https://bosch.com","honeywell technology":"https://honeywell.com",
+    "samsung r&d india":"https://samsung.com","qualcomm india":"https://qualcomm.com",
+    "nvidia india":"https://nvidia.com","intel india":"https://intel.com",
+    "persistent systems":"https://persistent.com","cyient":"https://cyient.com",
+    "l&t technology services":"https://ltts.com","infosys (cv & image analytics)":"https://infosys.com",
+    "tech mahindra makers lab":"https://techmahindra.com","wipro ai":"https://wipro.com",
+    "quest global":"https://quest-global.com","accenture labs":"https://accenture.com",
+    "genpact":"https://genpact.com","hcltech":"https://hcltech.com","tcs research":"https://tcs.com",
+    "ltimindtree":"https://ltimindtree.com","fractal analytics":"https://fractal.ai",
+    "mastercard ai garage":"https://mastercard.com","microsoft idc":"https://microsoft.com",
+    "amazon (aws ai)":"https://amazon.com","google india":"https://google.com","kla india":"https://kla.com",
+    "marut drones":"https://marutdrones.com","grene robotics":"https://grenerobotics.com",
+    "deeplobe":"https://deeplobe.ai","orbo.ai":"https://orbo.ai","tessact":"https://tessact.com",
+    "endimension":"https://endimension.com"
+  };
+  async function migrateCompanyLinks(){
+    var ver=null;
+    try{ var v=await store.get("jsd:linksVersion"); if(v&&v.value) ver=v.value; }catch(e){}
+    if(ver===LINKS_VERSION) return;
+    var changed=0;
+    DB.companies.forEach(function(c){
+      if(c.website) return; // never overwrite something the user typed
+      var u=WEBSITES[(c.name||"").toLowerCase()];
+      if(u){ c.website=u; changed++; }
+    });
+    if(changed>0) await save("companies");
+    try{ await store.set("jsd:linksVersion",LINKS_VERSION); }catch(e){}
+  }
+
+  /* ---------------- Persistence ---------------- */
+  async function load(){
+    var keys=["companies","contacts","outreach"];
+    for(var i=0;i<keys.length;i++){
+      try{ var r=await store.get("jsd:"+keys[i]); if(r&&r.value) DB[keys[i]]=JSON.parse(r.value); }
+      catch(e){ /* key absent — keep default */ }
+    }
+    LOADED=true;
+  }
+  async function save(key){
+    if(!LOADED) return;
+    try{ await store.set("jsd:"+key, JSON.stringify(DB[key])); }
+    catch(e){ toast("Couldn't save — try again"); }
+  }
+
+  /* ---------------- Helpers ---------------- */
+  function today(){ var d=new Date(); return d.toISOString().slice(0,10); }
+  function daysBetween(a,b){ return Math.round((new Date(b)-new Date(a))/86400000); }
+  function fmtDate(s){ if(!s) return ""; var d=new Date(s+"T00:00:00");
+    return d.toLocaleDateString(undefined,{day:"numeric",month:"short"}); }
+  function toast(msg){ var t=$("toast"); t.textContent=msg; t.classList.add("show");
+    clearTimeout(t._t); t._t=setTimeout(function(){t.classList.remove("show");},2200); }
+  function initials(n){ return (n||"?").trim().split(/\s+/).slice(0,2).map(function(w){return w[0];}).join("").toUpperCase(); }
+  function coById(id){ return DB.companies.find(function(c){return c.id===id;}); }
+  function checkSVG(){ return '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="M5 12l5 5L20 7"/></svg>'; }
+
+  /* ---------------- Tabs ---------------- */
+  document.getElementById("tabs").addEventListener("click",function(e){
+    var b=e.target.closest(".tab"); if(!b) return;
+    document.querySelectorAll(".tab").forEach(function(t){t.classList.remove("active");});
+    document.querySelectorAll(".page").forEach(function(p){p.classList.remove("active");});
+    b.classList.add("active");
+    $("page-"+b.dataset.tab).classList.add("active");
+    if(b.dataset.tab==="today") renderToday();
+    if(b.dataset.tab==="contacts") renderContactsCompanySelect();
+    if(b.dataset.tab==="followups") renderFollowups();
+    if(b.dataset.tab==="email") renderEmail();
+  });
+
+  /* ---------------- Pills / counts ---------------- */
+  function refreshPills(){
+    $("pill-co").textContent=DB.companies.length;
+    $("pill-today").textContent=DB.companies.filter(function(c){return c.inToday;}).length;
+    $("pill-ct").textContent=DB.contacts.length;
+    var due=DB.outreach.filter(isDue).length;
+    var fu=$("pill-fu"); fu.textContent=due;
+    fu.classList.toggle("alert",due>0);
+  }
+
+  /* ================= COMPANIES ================= */
+  function rebuildLocationFilter(){
+    var sel=$("co-loc"), cur=sel.value;
+    var locs=Array.from(new Set(DB.companies.map(function(c){return c.location;}).filter(Boolean))).sort();
+    sel.innerHTML='<option value="">All locations</option>'+locs.map(function(l){
+      return '<option value="'+esc(l)+'">'+esc(l)+'</option>';}).join("");
+    sel.value=cur;
+  }
+  window.renderCompanies=function(){
+    rebuildLocationFilter();
+    var q=$("co-search").value.toLowerCase().trim();
+    var fl=$("co-loc").value, fs=$("co-stage").value;
+    var list=DB.companies.filter(function(c){
+      if(fl&&c.location!==fl) return false;
+      if(fs&&c.stage!==fs) return false;
+      if(q&&!((c.name||"").toLowerCase().includes(q)||(c.focus||"").toLowerCase().includes(q))) return false;
+      return true;
+    });
+    var el=$("co-list");
+    if(!DB.companies.length){ el.innerHTML=emptyState("No companies yet",
+      "Add your first computer-vision company, or ask in chat to auto-source a batch.","building"); refreshPills(); return; }
+    if(!list.length){ el.innerHTML=emptyState("No matches","Try clearing a filter.","search"); return; }
+    el.innerHTML=list.map(function(c){
+      return '<div class="co">'+
+        '<div class="body">'+
+          '<div class="row1"><span class="name">'+esc(c.name)+'</span>'+
+            '<span class="tag '+c.stage+'">'+stageLabel(c.stage)+'</span>'+
+            (c.inToday?'<span class="tag today">On today</span>':'')+'</div>'+
+          '<div class="meta">'+
+            (c.location?'<span>📍 <b>'+esc(c.location)+'</b></span>':'')+
+            '<span>'+contactCount(c.id)+' contacts</span>'+
+            (c.website?'<span><a href="'+esc(c.website)+'" target="_blank" rel="noopener" style="color:var(--accent)">careers ↗</a></span>':'')+
+          '</div>'+
+          (c.focus?'<div class="focus">'+esc(c.focus)+'</div>':'')+
+        '</div>'+
+        '<div class="actions">'+
+          '<button class="btn sm '+(c.inToday?'':'primary')+'" onclick="toggleToday(\''+c.id+'\')">'+(c.inToday?'Remove':'+ Today')+'</button>'+
+          '<button class="btn sm ghost" onclick="viewContacts(\''+c.id+'\')">Contacts</button>'+
+          '<button class="btn sm ghost" onclick="editCompany(\''+c.id+'\')">Edit</button>'+
+          '<button class="btn sm danger-ghost" onclick="delCompany(\''+c.id+'\')">Delete</button>'+
+        '</div></div>';
+    }).join("");
+  };
+  function stageLabel(s){ return s==="startup"?"Startup":s==="midcap"?"Mid-cap":"Large"; }
+  function contactCount(id){ return DB.contacts.filter(function(t){return t.companyId===id;}).length; }
+
+  window.openCompanyModal=function(){
+    $("co-modal-title").textContent="Add company";
+    ["cf-id","cf-name","cf-loc","cf-focus","cf-web","cf-notes"].forEach(function(i){$(i).value="";});
+    $("cf-stage").value="startup"; openModal("co-modal"); setTimeout(function(){$("cf-name").focus();},50);
+  };
+  window.editCompany=function(id){
+    var c=coById(id); if(!c) return;
+    $("co-modal-title").textContent="Edit company";
+    $("cf-id").value=c.id; $("cf-name").value=c.name||""; $("cf-loc").value=c.location||"";
+    $("cf-stage").value=c.stage||"startup"; $("cf-focus").value=c.focus||"";
+    $("cf-web").value=c.website||""; $("cf-notes").value=c.notes||""; openModal("co-modal");
+  };
+  window.saveCompany=function(){
+    var name=$("cf-name").value.trim(); if(!name){ toast("Add a company name"); return; }
+    var id=$("cf-id").value;
+    var data={name:name,location:$("cf-loc").value.trim(),stage:$("cf-stage").value,
+      focus:$("cf-focus").value.trim(),website:$("cf-web").value.trim(),notes:$("cf-notes").value.trim()};
+    if(id){ Object.assign(coById(id),data); }
+    else{ DB.companies.unshift(Object.assign({id:uid(),inToday:false,progress:{contacts:false,mail:false,done:false}},data)); }
+    save("companies"); closeModal("co-modal"); renderCompanies(); refreshPills(); toast(id?"Company updated":"Company added");
+  };
+  window.delCompany=function(id){
+    var c=coById(id); if(!c) return;
+    if(!confirm("Delete "+c.name+"? Its contacts and logs stay but become unlinked.")) return;
+    DB.companies=DB.companies.filter(function(x){return x.id!==id;});
+    save("companies"); renderCompanies(); refreshPills(); toast("Company deleted");
+  };
+  window.toggleToday=function(id){
+    var c=coById(id); if(!c) return; c.inToday=!c.inToday;
+    save("companies"); renderCompanies(); refreshPills();
+    toast(c.inToday?"Added to Today":"Removed from Today");
+  };
+  window.viewContacts=function(id){
+    document.querySelector('.tab[data-tab="contacts"]').click();
+    $("ct-company").value=id; renderContacts();
+  };
+
+  /* ================= TODAY ================= */
+  function renderToday(){
+    var d=new Date();
+    $("today-date").textContent=d.toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long"})+
+      " · pick 10–20 companies and work the checklist";
+    var list=DB.companies.filter(function(c){return c.inToday;});
+    var done=list.filter(function(c){return c.progress&&c.progress.done;}).length;
+    var mailed=list.filter(function(c){return c.progress&&c.progress.mail;}).length;
+    $("today-stats").innerHTML=
+      stat(list.length,"On the board")+stat(mailed,"Mails sent")+
+      stat(done,"Completed")+stat(list.length-done,"Remaining");
+    var el=$("today-list");
+    if(!list.length){ el.innerHTML=emptyState("Nothing queued for today",
+      "Go to Companies and tap “+ Today” on the ones you want to work through.","calendar"); return; }
+    el.innerHTML=list.map(function(c){
+      var p=c.progress||{};
+      return '<div class="co"><div class="body">'+
+        '<div class="row1"><span class="name">'+esc(c.name)+'</span>'+
+          '<span class="tag '+c.stage+'">'+stageLabel(c.stage)+'</span>'+
+          (c.location?'<span class="tag">'+esc(c.location)+'</span>':'')+'</div>'+
+        (c.focus?'<div class="focus">'+esc(c.focus)+'</div>':'')+
+        '<div class="checks">'+
+          chk(c.id,"contacts",p.contacts,"Contacts found")+
+          chk(c.id,"mail",p.mail,"Mail / message sent")+
+          chk(c.id,"done",p.done,"Done")+
+        '</div></div>'+
+        '<div class="actions">'+
+          '<button class="btn sm ghost" onclick="viewContacts(\''+c.id+'\')">Contacts</button>'+
+          '<button class="btn sm ghost" onclick="toggleToday(\''+c.id+'\')">Remove</button>'+
+        '</div></div>';
+    }).join("");
+  }
+  function chk(id,key,on,label){
+    return '<span class="check'+(on?' on':'')+'" onclick="toggleCheck(\''+id+'\',\''+key+'\')">'+
+      '<span class="box">'+checkSVG()+'</span>'+label+'</span>';
+  }
+  window.toggleCheck=function(id,key){
+    var c=coById(id); if(!c) return; c.progress=c.progress||{};
+    c.progress[key]=!c.progress[key];
+    if(key==="done"&&c.progress.done){ c.progress.contacts=true; c.progress.mail=true; }
+    save("companies"); renderToday(); renderCompanies();
+  };
+
+  /* ================= CONTACTS ================= */
+  function renderContactsCompanySelect(){
+    var sel=$("ct-company"), cur=sel.value;
+    if(!DB.companies.length){ sel.innerHTML='<option value="">No companies yet</option>'; renderContacts(); return; }
+    sel.innerHTML=DB.companies.map(function(c){
+      return '<option value="'+c.id+'">'+esc(c.name)+'</option>';}).join("");
+    if(cur&&coById(cur)) sel.value=cur;
+    renderContacts();
+  }
+  window.renderContacts=function(){
+    var cid=$("ct-company").value, card=$("ct-card");
+    if(!cid){ card.innerHTML=emptyState("Add a company first","Contacts attach to a company.","user"); return; }
+    var list=DB.contacts.filter(function(t){return t.companyId===cid;});
+    if(!list.length){ card.innerHTML=emptyState("No contacts for this company yet",
+      "Add the hiring manager, CV/tech lead, HR or founder — or ask in chat to auto-source them.","user"); return; }
+    card.innerHTML=list.map(function(t){
+      var sent=DB.outreach.some(function(o){return o.contactId===t.id;});
+      return '<div class="contact"><div class="avatar">'+initials(t.name)+'</div>'+
+        '<div class="info"><div class="cn">'+esc(t.name)+'</div>'+
+          '<div class="cr">'+esc(t.role)+'</div>'+
+          '<div class="cc">'+(t.email?'✉ '+esc(t.email):'')+(t.email&&t.linkedin?'  ·  ':'')+
+            (t.linkedin?'<a href="'+esc(t.linkedin)+'" target="_blank" rel="noopener" style="color:var(--accent)">LinkedIn ↗</a>':'')+'</div>'+
+          (t.notes?'<div class="cc" style="color:var(--faint)">'+esc(t.notes)+'</div>':'')+
+          '<div class="ca">'+
+            (t.email?'<button class="btn sm primary" onclick="composeFor(\''+t.id+'\')">Compose email</button>':'')+
+            (t.linkedin?'<button class="btn sm" onclick="window.open(\''+esc(t.linkedin)+'\',\'_blank\')">Open LinkedIn</button>':'')+
+            (sent?'<span class="check on" style="cursor:default"><span class="box">'+checkSVG()+'</span>Logged</span>'
+                 :'<button class="btn sm ghost" onclick="logSent(\''+t.id+'\')">Mark as sent</button>')+
+            '<button class="btn sm ghost" onclick="editContact(\''+t.id+'\')">Edit</button>'+
+            '<button class="btn sm danger-ghost" onclick="delContact(\''+t.id+'\')">Delete</button>'+
+          '</div>'+
+        '</div></div>';
+    }).join("");
+  };
+  function fillContactCompanySelect(sel,val){
+    sel.innerHTML=DB.companies.map(function(c){return '<option value="'+c.id+'">'+esc(c.name)+'</option>';}).join("");
+    if(val) sel.value=val;
+  }
+  window.openContactModal=function(){
+    if(!DB.companies.length){ toast("Add a company first"); return; }
+    $("ct-modal-title").textContent="Add contact";
+    ["tf-id","tf-name","tf-email","tf-li","tf-notes"].forEach(function(i){$(i).value="";});
+    fillContactCompanySelect($("tf-company"),$("ct-company").value);
+    $("tf-role").value="Hiring Manager"; openModal("ct-modal"); setTimeout(function(){$("tf-name").focus();},50);
+  };
+  window.editContact=function(id){
+    var t=DB.contacts.find(function(x){return x.id===id;}); if(!t) return;
+    $("ct-modal-title").textContent="Edit contact"; $("tf-id").value=t.id;
+    fillContactCompanySelect($("tf-company"),t.companyId);
+    $("tf-name").value=t.name||""; $("tf-role").value=t.role||"Other";
+    $("tf-email").value=t.email||""; $("tf-li").value=t.linkedin||""; $("tf-notes").value=t.notes||"";
+    openModal("ct-modal");
+  };
+  window.saveContact=function(){
+    var name=$("tf-name").value.trim(); if(!name){ toast("Add a name"); return; }
+    var id=$("tf-id").value;
+    var data={companyId:$("tf-company").value,name:name,role:$("tf-role").value,
+      email:$("tf-email").value.trim(),linkedin:$("tf-li").value.trim(),notes:$("tf-notes").value.trim()};
+    if(id){ Object.assign(DB.contacts.find(function(x){return x.id===id;}),data); }
+    else{ DB.contacts.push(Object.assign({id:uid()},data)); }
+    save("contacts"); closeModal("ct-modal");
+    $("ct-company").value=data.companyId; renderContacts(); renderCompanies(); refreshPills();
+    toast(id?"Contact updated":"Contact added");
+  };
+  window.delContact=function(id){
+    var t=DB.contacts.find(function(x){return x.id===id;}); if(!t) return;
+    if(!confirm("Delete "+t.name+"?")) return;
+    DB.contacts=DB.contacts.filter(function(x){return x.id!==id;});
+    save("contacts"); renderContacts(); renderCompanies(); refreshPills(); toast("Contact deleted");
+  };
+
+  /* compose: prefill email tab from a contact, then open mail app */
+  window.composeFor=function(id){
+    var t=DB.contacts.find(function(x){return x.id===id;}); if(!t) return;
+    var c=coById(t.companyId)||{};
+    $("em-name").value=(t.name||"").split(/\s+/)[0]||"";
+    $("em-company").value=c.name||"";
+    $("em-focus").value=c.focus||"";
+    renderEmail();
+    var m=buildEmail();
+    openMail(t.email,m.subject,m.body);
+    if(!DB.outreach.some(function(o){return o.contactId===id;})) logSent(id,true);
+    toast("Email drafted in your mail app");
+  };
+  window.logSent=function(id,silent){
+    var t=DB.contacts.find(function(x){return x.id===id;}); if(!t) return;
+    var c=coById(t.companyId)||{};
+    DB.outreach.unshift({id:uid(),contactId:id,contactName:t.name,role:t.role,
+      companyName:c.name||"(unlinked)",channel:t.email?"email":"linkedin",
+      sentDate:today(),lastAction:today(),followUps:0,replied:false});
+    save("outreach"); renderContacts(); refreshPills();
+    if(!silent) toast("Logged — follow-up reminder set");
+  };
+
+  /* ================= EMAIL ================= */
+  function buildEmail(){
+    var name=$("em-name").value.trim();
+    var company=$("em-company").value.trim()||"[company]";
+    var focus=$("em-focus").value.trim()||"[their focus area]";
+    var greet=name?("Hello "+name+","):"Hello,";
+    var subject="Application for AI & Computer Vision Opportunities | YOLO, ByteTrack, ReID";
+    var body=
+greet+"\n\n"+
+"I hope you're doing well.\n\n"+
+"I recently completed my B.Tech in Computer Science and am actively seeking opportunities in AI, Machine Learning, and Computer Vision.\n\n"+
+"I came across "+company+" and was particularly interested in your work on "+focus+". Building practical vision systems for real-world operational challenges is exactly the type of work I enjoy and want to contribute to.\n\n"+
+"Some of my recent projects include:\n\n"+
+"• PPE Detection & Compliance Monitoring System using YOLO, ByteTrack, OpenCV, Flask, and Python for real-time safety monitoring and compliance analytics.\n\n"+
+"• AI Retail Analytics Platform featuring footfall analysis, customer tracking, cross-camera re-identification, zone analytics, dwell-time measurement, and heatmap generation.\n\n"+
+"I also completed a Full Stack Development internship where I worked with React.js, Node.js, Express.js, and REST APIs.\n\n"+
+"I have attached my resume for your reference. If there are any current or upcoming opportunities in AI, Machine Learning, Computer Vision, or Software Engineering, I would be grateful if you could consider my profile.\n\n"+
+"Thank you for your time. I would be happy to discuss my projects and experience further if needed.\n\n"+
+"Best regards,\nSaurabh Kumar Mohanka\n+91 8969254578\nsaurabhkrmohanka@gmail.com\nlinkedin.com/in/saurabhkumarmohanka\ngithub.com/mohankasaurabh";
+    return {subject:subject,body:body};
+  }
+  window.renderEmail=function(){
+    var name=$("em-name").value.trim();
+    var company=$("em-company").value.trim();
+    var focus=$("em-focus").value.trim();
+    var greet=name?("Hello "+'<span class="var">'+esc(name)+'</span>'+","):"Hello,";
+    var coTok=company?'<span class="var">'+esc(company)+'</span>':'<span class="var">[company]</span>';
+    var fTok=focus?'<span class="var">'+esc(focus)+'</span>':'<span class="var">[their focus area]</span>';
+    $("em-subj").textContent="Application for AI & Computer Vision Opportunities | YOLO, ByteTrack, ReID";
+    $("em-body").innerHTML=
+greet+"\n\n"+
+"I hope you're doing well.\n\n"+
+"I recently completed my B.Tech in Computer Science and am actively seeking opportunities in AI, Machine Learning, and Computer Vision.\n\n"+
+"I came across "+coTok+" and was particularly interested in your work on "+fTok+". Building practical vision systems for real-world operational challenges is exactly the type of work I enjoy and want to contribute to.\n\n"+
+"Some of my recent projects include:\n\n"+
+"• PPE Detection &amp; Compliance Monitoring System using YOLO, ByteTrack, OpenCV, Flask, and Python for real-time safety monitoring and compliance analytics.\n\n"+
+"• AI Retail Analytics Platform featuring footfall analysis, customer tracking, cross-camera re-identification, zone analytics, dwell-time measurement, and heatmap generation.\n\n"+
+"I also completed a Full Stack Development internship where I worked with React.js, Node.js, Express.js, and REST APIs.\n\n"+
+"I have attached my resume for your reference. If there are any current or upcoming opportunities in AI, Machine Learning, Computer Vision, or Software Engineering, I would be grateful if you could consider my profile.\n\n"+
+"Thank you for your time. I would be happy to discuss my projects and experience further if needed.\n\n"+
+"Best regards,\nSaurabh Kumar Mohanka\n+91 8969254578\nsaurabhkrmohanka@gmail.com\nlinkedin.com/in/saurabhkumarmohanka\ngithub.com/mohankasaurabh";
+  };
+  window.copyEmail=function(){
+    var m=buildEmail(); var txt="Subject: "+m.subject+"\n\n"+m.body;
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(function(){toast("Email copied");},function(){fallbackCopy(txt);});
+    } else fallbackCopy(txt);
+  };
+  function fallbackCopy(txt){ var ta=document.createElement("textarea"); ta.value=txt;
+    document.body.appendChild(ta); ta.select(); try{document.execCommand("copy");toast("Email copied");}catch(e){toast("Copy failed");}
+    document.body.removeChild(ta); }
+  window.openMailFromEditor=function(){ var m=buildEmail(); openMail("",m.subject,m.body); };
+  function openMail(to,subject,body){
+    var url="mailto:"+encodeURIComponent(to||"")+"?subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(body);
+    window.open(url,"_blank");
+  }
+
+  /* ================= FOLLOW-UPS ================= */
+  function gapFor(o){ return o.followUps===0?1:2; }          // 1st follow-up after 1 day, then 2 days
+  function dueDate(o){ var d=new Date(o.lastAction+"T00:00:00"); d.setDate(d.getDate()+gapFor(o)); return d.toISOString().slice(0,10); }
+  function isDue(o){ return !o.replied && o.followUps<3 && today()>=dueDate(o); }
+  function renderFollowups(){
+    var el=$("fu-list");
+    var due=DB.outreach.filter(isDue);
+    var waiting=DB.outreach.filter(function(o){return !o.replied&&!isDue(o);});
+    var replied=DB.outreach.filter(function(o){return o.replied;});
+    $("fu-stats").innerHTML=
+      statDue(due.length,"Due now")+stat(waiting.length,"Waiting")+
+      stat(replied.length,"Replied")+stat(DB.outreach.length,"Total sent");
+    if(!DB.outreach.length){ el.innerHTML=emptyState("No outreach logged yet",
+      "When you compose an email or tap “Mark as sent” on a contact, it shows up here with a follow-up timer.","clock"); return; }
+    var order=due.concat(waiting,replied);
+    el.innerHTML=order.map(function(o){
+      var st,cls,sub;
+      if(o.replied){ st="Replied"; cls="replied"; sub="Replied · thread closed"; }
+      else if(isDue(o)){ st=(o.followUps===0?"Follow-up due":"Follow-up "+(o.followUps+1)+" due"); cls="due";
+        sub="Last action "+fmtDate(o.lastAction)+" · "+gapFor(o)+"-day gap reached"; }
+      else { st="Waiting"; cls="waiting";
+        sub="Last action "+fmtDate(o.lastAction)+" · next check "+fmtDate(dueDate(o)); }
+      return '<div class="fu">'+
+        '<div class="who"><div class="n">'+esc(o.contactName)+' · '+esc(o.companyName)+'</div>'+
+          '<div class="s">'+esc(o.role||"")+' · '+(o.channel==="email"?"Email":"LinkedIn")+
+            (o.followUps>0?' · '+o.followUps+' follow-up'+(o.followUps>1?'s':'')+' sent':'')+'</div></div>'+
+        '<span class="status '+cls+'">'+st+'</span>'+
+        '<div class="fa">'+
+          (o.replied?'':'<button class="btn sm '+(isDue(o)?'primary':'')+'" onclick="sendFollowup(\''+o.id+'\')">Sent follow-up</button>'+
+            '<button class="btn sm ghost" onclick="markReplied(\''+o.id+'\')">Got reply</button>')+
+          (o.replied?'<button class="btn sm ghost" onclick="markReplied(\''+o.id+'\')">Undo</button>':'')+
+          '<button class="btn sm danger-ghost" onclick="delOutreach(\''+o.id+'\')">Remove</button>'+
+        '</div></div>';
+    }).join("");
+  }
+  window.sendFollowup=function(id){
+    var o=DB.outreach.find(function(x){return x.id===id;}); if(!o) return;
+    o.followUps++; o.lastAction=today(); save("outreach"); renderFollowups(); refreshPills(); toast("Follow-up logged");
+  };
+  window.markReplied=function(id){
+    var o=DB.outreach.find(function(x){return x.id===id;}); if(!o) return;
+    o.replied=!o.replied; save("outreach"); renderFollowups(); refreshPills();
+    toast(o.replied?"Marked as replied":"Reopened");
+  };
+  window.delOutreach=function(id){
+    DB.outreach=DB.outreach.filter(function(x){return x.id!==id;});
+    save("outreach"); renderFollowups(); renderContacts(); refreshPills(); toast("Log removed");
+  };
+
+  /* ---------------- Shared UI bits ---------------- */
+  function stat(v,l){ return '<div class="stat"><div class="v num">'+v+'</div><div class="l">'+l+'</div></div>'; }
+  function statDue(v,l){ return '<div class="stat due"><div class="v num">'+v+'</div><div class="l">'+l+'</div></div>'; }
+  function emptyState(title,desc,icon){
+    var icons={building:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 8h.01M15 8h.01M9 12h.01M15 12h.01M9 16h6"/>',
+      search:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+      calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 9h18M8 3v4M16 3v4"/>',
+      user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+      clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'};
+    return '<div class="empty"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">'+
+      (icons[icon]||icons.building)+'</svg><h3>'+esc(title)+'</h3><p>'+esc(desc)+'</p></div>';
+  }
+  window.openModal=function(id){ $(id).classList.add("open"); };
+  window.closeModal=function(id){ $(id).classList.remove("open"); };
+  document.querySelectorAll(".overlay").forEach(function(o){
+    o.addEventListener("click",function(e){ if(e.target===o) o.classList.remove("open"); });
+  });
+  document.addEventListener("keydown",function(e){ if(e.key==="Escape")
+    document.querySelectorAll(".overlay.open").forEach(function(o){o.classList.remove("open");}); });
+
+  /* ---------------- Boot ---------------- */
+  (async function(){
+    await load();
+    await migrateSeed();
+    await migrateContacts();
+    await migrateCompanyLinks();
+    renderCompanies(); renderEmail(); refreshPills();
+  })();
+})();
+</script>
